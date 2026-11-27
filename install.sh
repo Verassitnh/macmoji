@@ -9,7 +9,24 @@ STATE_DIR="$HOME/Library/Application Support/$APP_NAME"
 SAVED_GLOBE_SETTING="$STATE_DIR/previous-globe-key-setting"
 GLOBE_SHOWS_EMOJI=2
 GLOBE_DOES_NOTHING=0
-ROOT="$(cd "$(dirname "$0")" && pwd)"
+REPO_TARBALL="https://github.com/Verassitnh/macmoji/archive/refs/heads/main.tar.gz"
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+ROOT="$([ -n "$SCRIPT_PATH" ] && cd "$(dirname "$SCRIPT_PATH")" && pwd || true)"
+DOWNLOAD_DIR=""
+
+cleanup_download() {
+  [ -n "$DOWNLOAD_DIR" ] && rm -rf "$DOWNLOAD_DIR"
+  return 0
+}
+
+ensure_sources() {
+  [ -n "$ROOT" ] && [ -f "$ROOT/Sources/Macmoji/main.swift" ] && return 0
+  DOWNLOAD_DIR="$(mktemp -d)"
+  trap cleanup_download EXIT
+  echo "• Downloading…"
+  curl -fsSL "$REPO_TARBALL" | tar -xz -C "$DOWNLOAD_DIR" --strip-components 1
+  ROOT="$DOWNLOAD_DIR"
+}
 
 apply_keyboard_settings() {
   local activate=/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings
@@ -109,6 +126,7 @@ PLIST
 
 install() {
   mkdir -p "$STATE_DIR" "$HOME/Applications"
+  ensure_sources
   stop_agent
   build_app
   tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 || true

@@ -14,7 +14,7 @@ It runs in the background with no Dock or menu bar icon.
 Needs macOS 14+ and the Xcode Command Line Tools (`xcode-select --install`).
 
 ```sh
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/Verassitnh/macmoji/main/install.sh | bash
 ```
 
 Then allow **Macmoji** in **System Settings → Privacy & Security → Accessibility** (the installer opens it for you). It needs that to catch the shortcut, read the `:shortcode:` before your cursor and type the emoji.
@@ -24,7 +24,7 @@ If your Globe (🌐) key is set to show emoji, the installer points it at Macmoj
 ## Uninstall
 
 ```sh
-./install.sh --uninstall
+curl -fsSL https://raw.githubusercontent.com/Verassitnh/macmoji/main/install.sh | bash -s -- --uninstall
 ```
 
 This removes the app and puts your original emoji shortcuts back.
