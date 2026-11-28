@@ -1,34 +1,44 @@
 import AppKit
 import CoreText
 
-struct Emoji: Decodable, Hashable {
-    let character: String
-    let name: String
-    let category: String
-    let aliases: [String]
-    let tags: [String]
+public struct Emoji: Decodable, Hashable {
+    public let character: String
+    public let name: String
+    public let category: String
+    public let aliases: [String]
+    public let tags: [String]
 
-    var shortcode: String { aliases.first.map { ":\($0):" } ?? "" }
+    public var shortcode: String { aliases.first.map { ":\($0):" } ?? "" }
 
     enum CodingKeys: String, CodingKey {
         case character = "e", name = "n", category = "c", aliases = "a", tags = "t"
     }
 }
 
-struct EmojiSection: Identifiable {
-    let title: String
-    let indices: Range<Int>
-    var id: String { title }
+public struct EmojiSection: Identifiable {
+    public let title: String
+    public let indices: Range<Int>
+    public var id: String { title }
+
+    public init(title: String, indices: Range<Int>) {
+        self.title = title
+        self.indices = indices
+    }
 }
 
-struct EmojiResults {
-    let emojis: [Emoji]
-    let sections: [EmojiSection]
+public struct EmojiResults {
+    public let emojis: [Emoji]
+    public let sections: [EmojiSection]
 
-    static let empty = EmojiResults(emojis: [], sections: [])
+    public init(emojis: [Emoji], sections: [EmojiSection]) {
+        self.emojis = emojis
+        self.sections = sections
+    }
+
+    public static let empty = EmojiResults(emojis: [], sections: [])
 }
 
-final class EmojiStore {
+public final class EmojiStore {
     private struct SearchEntry {
         let emoji: Emoji
         let order: Int
@@ -40,11 +50,17 @@ final class EmojiStore {
 
     private let entries: [SearchEntry]
     private let byShortcode: [String: Emoji]
+    private let byCharacter: [String: Emoji]
+    public static let recentSectionTitle = "Frequently Used"
     private let recentsKey = "RecentEmojis"
     private let maxRecents = 18
 
-    init(bundle: Bundle = .main) {
-        let data = bundle.url(forResource: "emoji", withExtension: "json").flatMap { try? Data(contentsOf: $0) }
+    public convenience init(bundle: Bundle = .main) {
+        self.init(url: bundle.url(forResource: "emoji", withExtension: "json"))
+    }
+
+    public init(url: URL?) {
+        let data = url.flatMap { try? Data(contentsOf: $0) }
         let decoded = data.flatMap { try? JSONDecoder().decode([Emoji].self, from: $0) } ?? []
         let supported = decoded.filter(Self.isRenderable)
 
@@ -68,9 +84,18 @@ final class EmojiStore {
         }
         for entry in entries where lookup[entry.name] == nil { lookup[entry.name] = entry.emoji }
         byShortcode = lookup
+        byCharacter = Dictionary(entries.map { (Self.withoutVariationSelectors($0.emoji.character), $0.emoji) }, uniquingKeysWith: { first, _ in first })
     }
 
-    static func normalize(_ text: String) -> String {
+    public func emoji(forCharacter character: String) -> Emoji? {
+        byCharacter[Self.withoutVariationSelectors(character)]
+    }
+
+    private static func withoutVariationSelectors(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.value != 0xFE0F && $0.value != 0xFE0E }))
+    }
+
+    public static func normalize(_ text: String) -> String {
         let lowered = text.lowercased().replacingOccurrences(of: "’", with: "'")
         let sign = lowered.first.flatMap { "+-".contains($0) ? String($0) : nil } ?? ""
         let words = lowered.dropFirst(sign.count)
@@ -78,16 +103,16 @@ final class EmojiStore {
         return sign + words.joined(separator: "_")
     }
 
-    func exactMatch(for shortcode: String) -> Emoji? {
+    public func exactMatch(for shortcode: String) -> Emoji? {
         byShortcode[Self.normalize(shortcode)]
     }
 
-    func results(for query: String) -> EmojiResults {
+    public func results(for query: String) -> EmojiResults {
         let normalizedQuery = Self.normalize(query)
         return normalizedQuery.isEmpty ? browseResults() : searchResults(for: normalizedQuery)
     }
 
-    func recordUse(of emoji: Emoji) {
+    public func recordUse(of emoji: Emoji) {
         var recents = UserDefaults.standard.stringArray(forKey: recentsKey) ?? []
         recents.removeAll { $0 == emoji.character }
         recents.insert(emoji.character, at: 0)
@@ -106,7 +131,7 @@ final class EmojiStore {
 
         let byCharacter = Dictionary(entries.map { ($0.emoji.character, $0.emoji) }, uniquingKeysWith: { first, _ in first })
         let recents = (UserDefaults.standard.stringArray(forKey: recentsKey) ?? []).compactMap { byCharacter[$0] }
-        appendSection("Frequently Used", recents)
+        appendSection(Self.recentSectionTitle, recents)
 
         var categoryOrder: [String] = []
         var byCategory: [String: [Emoji]] = [:]

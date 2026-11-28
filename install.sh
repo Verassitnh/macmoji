@@ -2,14 +2,17 @@
 set -euo pipefail
 
 APP_NAME="Macmoji"
-BUNDLE_ID="com.macmoji.Macmoji"
-APP="$HOME/Applications/$APP_NAME.app"
-AGENT="$HOME/Library/LaunchAgents/$BUNDLE_ID.plist"
-STATE_DIR="$HOME/Library/Application Support/$APP_NAME"
-SAVED_GLOBE_SETTING="$STATE_DIR/previous-globe-key-setting"
-GLOBE_SHOWS_EMOJI=2
-GLOBE_DOES_NOTHING=0
+BUNDLE_ID="com.macmoji.inputmethod.Macmoji"
+APP="$HOME/Library/Input Methods/$APP_NAME.app"
+BINARY="$APP/Contents/MacOS/$APP_NAME"
 REPO_TARBALL="https://github.com/Verassitnh/macmoji/archive/refs/heads/main.tar.gz"
+
+LEGACY_BUNDLE_ID="com.macmoji.Macmoji"
+LEGACY_APP="$HOME/Applications/$APP_NAME.app"
+LEGACY_AGENT="$HOME/Library/LaunchAgents/$LEGACY_BUNDLE_ID.plist"
+LEGACY_STATE_DIR="$HOME/Library/Application Support/$APP_NAME"
+LEGACY_GLOBE_SETTING="$LEGACY_STATE_DIR/previous-globe-key-setting"
+
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
 ROOT="$([ -n "$SCRIPT_PATH" ] && cd "$(dirname "$SCRIPT_PATH")" && pwd || true)"
 DOWNLOAD_DIR=""
@@ -28,118 +31,76 @@ ensure_sources() {
   ROOT="$DOWNLOAD_DIR"
 }
 
-apply_keyboard_settings() {
-  local activate=/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings
-  [ -x "$activate" ] && "$activate" -u >/dev/null 2>&1 || true
-}
-
-stop_agent() {
-  launchctl bootout "gui/$(id -u)/$BUNDLE_ID" >/dev/null 2>&1 || true
-  pkill -x "$APP_NAME" >/dev/null 2>&1 || true
-}
-
-restore_globe_key() {
-  [ -f "$SAVED_GLOBE_SETTING" ] || return 0
-  local previous
-  previous="$(cat "$SAVED_GLOBE_SETTING")"
-  if [ "$previous" = "unset" ]; then
-    defaults delete com.apple.HIToolbox AppleFnUsageType >/dev/null 2>&1 || true
-  else
-    defaults write com.apple.HIToolbox AppleFnUsageType -int "$previous"
+remove_legacy_app() {
+  launchctl bootout "gui/$(id -u)/$LEGACY_BUNDLE_ID" >/dev/null 2>&1 || true
+  [ -e "$LEGACY_AGENT" ] || [ -e "$LEGACY_APP" ] || return 0
+  rm -f "$LEGACY_AGENT"
+  rm -rf "$LEGACY_APP"
+  if [ -f "$LEGACY_GLOBE_SETTING" ]; then
+    local previous
+    previous="$(cat "$LEGACY_GLOBE_SETTING")"
+    if [ "$previous" = "unset" ]; then
+      defaults delete com.apple.HIToolbox AppleFnUsageType >/dev/null 2>&1 || true
+    else
+      defaults write com.apple.HIToolbox AppleFnUsageType -int "$previous"
+    fi
   fi
-  rm -f "$SAVED_GLOBE_SETTING"
-  apply_keyboard_settings
+  defaults delete "$LEGACY_BUNDLE_ID" >/dev/null 2>&1 || true
+  tccutil reset Accessibility "$LEGACY_BUNDLE_ID" >/dev/null 2>&1 || true
+  rm -rf "$LEGACY_STATE_DIR"
+  echo "• Removed the old background version"
 }
 
-keyboard_layout_count() {
-  defaults read com.apple.HIToolbox AppleEnabledInputSources 2>/dev/null | grep -c 'InputSourceKind = "Keyboard Layout"' || true
-}
-
-take_over_globe_key() {
-  local current current_effective
-  current="$(defaults read com.apple.HIToolbox AppleFnUsageType 2>/dev/null || echo unset)"
-  if [ "$current" = "unset" ] && [ "$(keyboard_layout_count)" -le 1 ]; then
-    current_effective=$GLOBE_SHOWS_EMOJI
-  else
-    current_effective="$current"
-  fi
-
-  if [ "$current_effective" = "$GLOBE_SHOWS_EMOJI" ]; then
-    [ -f "$SAVED_GLOBE_SETTING" ] || echo "$current" > "$SAVED_GLOBE_SETTING"
-    defaults write com.apple.HIToolbox AppleFnUsageType -int "$GLOBE_DOES_NOTHING"
-    defaults write "$BUNDLE_ID" GlobeKeyOpensPicker -bool true
-    apply_keyboard_settings
-    echo "• Globe (🌐) key now opens $APP_NAME"
-  elif [ ! -f "$SAVED_GLOBE_SETTING" ]; then
-    defaults write "$BUNDLE_ID" GlobeKeyOpensPicker -bool false
-  fi
-}
-
-uninstall() {
-  stop_agent
-  rm -f "$AGENT"
-  rm -rf "$APP"
-  restore_globe_key
-  defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
-  tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 || true
-  rm -rf "$STATE_DIR"
-  echo "$APP_NAME removed. The default emoji picker is back."
+stop_running() {
+  pkill -f "$BINARY" >/dev/null 2>&1 || true
 }
 
 build_app() {
   command -v swift >/dev/null || { echo "Swift not found. Run: xcode-select --install" >&2; exit 1; }
   echo "• Building…"
-  (cd "$ROOT" && swift build -c release --product "$APP_NAME" >/dev/null)
+  local build_log
+  if ! build_log="$(cd "$ROOT" && swift build -c release --product "$APP_NAME" 2>&1)"; then
+    echo "$build_log" >&2
+    exit 1
+  fi
   local binary
   binary="$(cd "$ROOT" && swift build -c release --show-bin-path)/$APP_NAME"
 
   rm -rf "$APP"
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-  cp "$binary" "$APP/Contents/MacOS/$APP_NAME"
+  cp "$binary" "$BINARY"
   cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
-  cp "$ROOT/Resources/emoji.json" "$APP/Contents/Resources/emoji.json"
+  cp "$ROOT/Resources/emoji.json" "$ROOT/Resources/MenuIcon.tiff" "$APP/Contents/Resources/"
   codesign --force --sign - --identifier "$BUNDLE_ID" "$APP" >/dev/null 2>&1
 }
 
-install_agent() {
-  mkdir -p "$(dirname "$AGENT")"
-  cat > "$AGENT" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>$BUNDLE_ID</string>
-  <key>ProgramArguments</key><array><string>$APP/Contents/MacOS/$APP_NAME</string></array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ProcessType</key><string>Interactive</string>
-  <key>LimitLoadToSessionType</key><string>Aqua</string>
-</dict>
-</plist>
-PLIST
-  for _ in 1 2 3 4 5; do
-    launchctl bootstrap "gui/$(id -u)" "$AGENT" 2>/dev/null && return 0
-    sleep 1
-  done
-  launchctl bootstrap "gui/$(id -u)" "$AGENT"
+install() {
+  ensure_sources
+  remove_legacy_app
+  stop_running
+  mkdir -p "$(dirname "$APP")"
+  build_app
+  if "$BINARY" --install 2>/dev/null; then
+    echo "• Macmoji is now your input source"
+  else
+    echo "• Installed. Add Macmoji in System Settings → Keyboard → Input Sources → Edit…"
+  fi
+  echo
+  echo "Type :joy: anywhere to get 😂, or press ⌃⌘Space for the picker."
 }
 
-install() {
-  mkdir -p "$STATE_DIR" "$HOME/Applications"
-  ensure_sources
-  stop_agent
-  build_app
-  tccutil reset Accessibility "$BUNDLE_ID" >/dev/null 2>&1 || true
-  take_over_globe_key
-  install_agent
-  echo "• Control-Command-Space and 🌐E now open $APP_NAME"
-  echo
-  echo "Last step: allow $APP_NAME in System Settings → Privacy & Security → Accessibility."
-  open "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility" || true
+uninstall() {
+  [ -x "$BINARY" ] && "$BINARY" --uninstall 2>/dev/null || true
+  stop_running
+  rm -rf "$APP"
+  defaults delete "$BUNDLE_ID" >/dev/null 2>&1 || true
+  security delete-generic-password -s "$BUNDLE_ID" >/dev/null 2>&1 || true
+  remove_legacy_app
+  echo "$APP_NAME removed. Switch back to your keyboard layout from the input menu if needed."
 }
 
 case "${1:-}" in
   --uninstall) uninstall ;;
   "") install ;;
-  *) echo "Usage: $0 [--uninstall]" >&2; exit 1 ;;
+  *) echo "Usage: install.sh [--uninstall]" >&2; exit 1 ;;
 esac
