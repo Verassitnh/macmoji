@@ -10,6 +10,10 @@
     <string>Macmoji</string>
     <key>CFBundleDisplayName</key>
     <string>Macmoji</string>
+    <key>CFBundleIconFile</key>
+    <string>Macmoji</string>
+    <key>CFBundleIconName</key>
+    <string>Macmoji</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>

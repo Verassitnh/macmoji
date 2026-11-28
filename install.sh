@@ -70,7 +70,7 @@ build_app() {
   mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
   cp "$binary" "$BINARY"
   cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
-  cp "$ROOT/Resources/emoji.json" "$ROOT/Resources/MenuIcon.tiff" "$APP/Contents/Resources/"
+  cp "$ROOT/Resources/emoji.json" "$ROOT/Resources/MenuIcon.tiff" "$ROOT/Resources/Macmoji.icns" "$ROOT/Resources/Assets.car" "$APP/Contents/Resources/"
   codesign --force --sign - --identifier "$BUNDLE_ID" "$APP" >/dev/null 2>&1
 }
 

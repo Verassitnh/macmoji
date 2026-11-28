@@ -1,3 +1,5 @@
+<img src="docs/icon.png" alt="Macmoji icon" width="128">
+
 # Macmoji
 
 An emoji input method for macOS. Type `:joy:` anywhere and it becomes 😂.
